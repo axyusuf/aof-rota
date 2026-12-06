@@ -1,56 +1,67 @@
-# Welcome to your Expo app 👋
+# AÖF ROTA
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+> Sınava değil, başarıya hazırlan.
 
-## Get started
+Açıköğretim öğrencileri için yapay zekâ destekli çalışma asistanı: dersler ve üniteler, AI öğretmen, süreli sınav simülatörü, aralıklı tekrar kartları, otomatik çalışma planı ve istatistikler. Tek bir uygulamada.
 
-1. Install dependencies
+Uygulama bağımsızdır; herhangi bir üniversitenin resmî uygulaması değildir. "Demo" etiketli dersler, sorular ve kartlar örnek amaçlıdır.
 
-   ```bash
-   npm install
-   ```
+## Teknoloji
 
-2. Start the app
+- **Uygulama:** Expo SDK 58, React Native 0.88, React 19.3 (React Compiler açık), TypeScript 6, Expo Router (`src/app`).
+- **Durum ve veri:** Zustand + AsyncStorage (cihazda kalıcı), TanStack Query (içerik servisi).
+- **Formlar:** React Hook Form + Zod.
+- **Arayüz:** i18next (TR; EN için hazır yapı), lucide-react-native, react-native-svg grafikleri, Reanimated.
+- **Bulut (isteğe bağlı):** Supabase (e-posta hesabı, RLS'li şema, `ai-tutor` Edge Function).
 
-   ```bash
-   npx expo start
-   ```
+## Kurulum
 
-In the output, you'll find options to open the app in a
+Makinedeki global Node 20 olduğu için proje kendi Node 22'sini `.tools/node` altında taşır (gitignored).
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```powershell
+cd Desktop\aof-rota
+. .\scripts\dev-env.ps1   # bu terminalde Node 22'yi etkinleştirir
+npm install
+npm start                 # QR → telefonda Expo Go (SDK 58)
+npm run web               # tarayıcıda dene
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+`.tools/node` yoksa: Node 22.13+ "Windows Binary (.zip)" indirip içeriğini `.tools\node` altına açın.
 
-### Other setup steps
+## Komutlar
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+| Komut | Ne yapar |
+|---|---|
+| `npm run check` | Tip kontrolü, lint ve birim testleri |
+| `npm test` | Jest birim testleri (`__tests__/`) |
+| `npm run doctor` | `expo-doctor` bağımlılık kontrolü |
 
-## Learn more
+## Mimari
 
-To learn more about developing your project with Expo, look at the following resources:
+```
+src/app/            Expo Router ekranları (5 sekme + yığın ekranları)
+src/components/     ui/ (tasarım sistemi), route/ (imza: rota hattı), charts/, tutor/, plan/, cards/
+src/store/          Tek Zustand store'u, AsyncStorage'a kalıcı
+src/lib/            Saf mantık: plan üreteci, Leitner, seri, puanlama, istatistik, tarih
+src/services/ai/    AiProvider arayüzü, MockAiProvider (cihazda), EdgeAiProvider, tutorSession
+src/services/       content (soru bankası), supabase/ (istemci, auth, güvenli oturum deposu)
+src/data/demo/      Demo dersler, 60 soru, kartlar (hepsi isDemo)
+src/i18n/tr.ts      Tüm arayüz metinleri (anahtarların kaynağı)
+supabase/           migrations/ (RLS'li şema), functions/ai-tutor (model proxy'si)
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- **Local-first:** Her şey Supabase olmadan çalışır. Supabase ayarları eklenince Profil → Hesap'tan e-posta ile giriş açılır. Bulut senkronu sonraki faz.
+- **AI anahtarı uygulamada asla yer almaz.** `EXPO_PUBLIC_AI_MODE=edge` olduğunda giriş yapmış kullanıcının istekleri `ai-tutor` Edge Function'ına gider. Fonksiyon kullanıcıyı doğrular, günlük limiti uygular ve modeli Supabase secret'taki anahtarla çağırır. Giriş yapılmamışsa ya da mod `mock` ise cihazdaki "Demo AI" yanıt verir.
+- **Plan üreteci** (`src/lib/planGenerator.ts`): Tamamlanmamış üniteleri dersler arasında dönüşümlü olarak günlere dağıtır. Her ünite bir "oku" ve bir "ünite testi" görevi olur. Son 1–2 gün deneme sınavına ayrılır. Görev tamamlanınca ünite ilerlemesi, günlük dakika ve seri otomatik güncellenir.
 
-## Join the community
+## Supabase'i bağlama (isteğe bağlı)
 
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+1. Bir Supabase projesi oluşturun.
+2. `.env.example` dosyasını `.env` olarak kopyalayın; URL ve publishable key'i girin.
+3. Şemayı uygulayın: `npx supabase db push` (veya SQL Editor'de `supabase/migrations/*.sql`).
+4. Gerçek AI için:
+   ```bash
+   npx supabase secrets set OPENROUTER_API_KEY=... OPENROUTER_MODELS="model-a,model-b"
+   npx supabase functions deploy ai-tutor
+   ```
+   Ardından `.env` içinde `EXPO_PUBLIC_AI_MODE=edge` yapın.

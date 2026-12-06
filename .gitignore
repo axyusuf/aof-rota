@@ -41,3 +41,15 @@ example
 # generated native folders
 /ios
 /android
+
+# project-local Node toolchain (see scripts/dev-env.ps1)
+.tools/
+
+# env (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# test / tooling output
+.playwright-mcp/
+coverage/
