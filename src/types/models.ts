@@ -147,9 +147,11 @@ export interface StudySession {
   at: string;
 }
 
+/**
+ * Study preferences only. The app deliberately stores no personal data (no name, birth date,
+ * school number); a "profile" exists once the student has picked their courses.
+ */
 export interface Profile {
-  name: string;
-  program: string;
   examLabel: string;
   examDate: DateKey | null;
   dailyGoalMinutes: number;

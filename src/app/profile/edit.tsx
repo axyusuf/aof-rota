@@ -20,8 +20,6 @@ export default function ProfileEditScreen() {
   const { control, handleSubmit } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
     defaultValues: {
-      name: profile?.name ?? '',
-      program: profile?.program ?? '',
       examLabel: profile?.examLabel ?? '',
       examDate: profile?.examDate ? formatDateInput(profile.examDate) : '',
       dailyGoal: String(profile?.dailyGoalMinutes ?? 60),
@@ -31,8 +29,6 @@ export default function ProfileEditScreen() {
   const close = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
   const onSubmit = handleSubmit((v) => {
     updateProfile({
-      name: v.name.trim(),
-      program: v.program.trim(),
       examLabel: v.examLabel.trim(),
       examDate: v.examDate ? parseDateInput(v.examDate) : null,
       dailyGoalMinutes: Number(v.dailyGoal),
@@ -47,9 +43,13 @@ export default function ProfileEditScreen() {
       footer={<Button label={t('common.save')} icon={Check} onPress={onSubmit} fullWidth testID="profile-save" />}
     >
       <View style={styles.form}>
-        <FormTextField control={control} name="name" label={t('profile.name')} />
-        <FormTextField control={control} name="program" label={t('profile.program')} optional />
-        <FormTextField control={control} name="examLabel" label={t('profile.examLabel')} optional />
+        <FormTextField
+          control={control}
+          name="examLabel"
+          label={t('profile.examLabel')}
+          placeholder={t('profile.examLabelPlaceholder')}
+          optional
+        />
         <DateField control={control} name="examDate" label={t('profile.examDate')} hint={t('onboarding.examDateHint')} optional />
         <MinutesField control={control} name="dailyGoal" label={t('profile.dailyGoal')} />
       </View>

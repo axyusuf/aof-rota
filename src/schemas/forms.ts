@@ -43,17 +43,13 @@ const optionalFutureDate = z
     return v === '' || key === null || key > toDateKey();
   }, 'validation.dateFuture');
 
-export const onboardingSchema = z.object({
-  name: text(2, 40),
-  program: optionalText(60),
+/** Study goals only; the app never asks for personal data. Every field is optional or defaulted. */
+export const profileSchema = z.object({
   examLabel: optionalText(40),
   examDate: optionalFutureDate,
   dailyGoal: minutesField(15, 480),
 });
-export type OnboardingForm = z.infer<typeof onboardingSchema>;
-
-export const profileSchema = onboardingSchema;
-export type ProfileForm = OnboardingForm;
+export type ProfileForm = z.infer<typeof profileSchema>;
 
 export const courseSchema = z.object({
   name: text(2, 80),

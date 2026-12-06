@@ -5,10 +5,10 @@
 
 
 -- Profiles -----------------------------------------------------------------------------------
+-- Study preferences only. By product decision the app collects no personal data (no name, birth
+-- date or school number); the auth email is the only identifier and lives in auth.users.
 create table public.profiles (
   user_id uuid primary key references auth.users (id) on delete cascade,
-  name text not null check (char_length(name) between 2 and 40),
-  program text not null default '' check (char_length(program) <= 60),
   exam_label text not null default '' check (char_length(exam_label) <= 40),
   exam_date date,
   daily_goal_minutes int not null default 60 check (daily_goal_minutes between 15 and 480),

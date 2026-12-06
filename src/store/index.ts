@@ -50,14 +50,6 @@ export interface AppData {
   tutorContext: TutorContext;
 }
 
-export interface OnboardingInput {
-  name: string;
-  program: string;
-  examLabel: string;
-  examDate: DateKey | null;
-  dailyGoalMinutes: number;
-  seedDemo: boolean;
-}
 
 export interface NewCourseInput {
   name: string;
@@ -87,7 +79,10 @@ interface AppActions {
   /** Runtime only (not persisted): an AI reply is on its way / the last question failed. */
   tutorPending: boolean;
   tutorFailedText: string | null;
-  completeOnboarding: (input: OnboardingInput) => void;
+  /** First launch: the student only picks courses; nothing personal is asked. */
+  completeOnboarding: (catalogIds: string[]) => void;
+  /** Adds catalog courses (with their demo materials and cards); already-added ones are skipped. */
+  addCatalogCourses: (catalogIds: string[]) => void;
   updateProfile: (patch: Partial<Profile>) => void;
   setThemeMode: (mode: ThemeMode) => void;
   resetAll: () => void;
@@ -144,6 +139,13 @@ const initialData: AppData = {
 
 const CHAT_LIMIT = 60;
 
+/** Neutral defaults; the student can set an exam date and daily goal later from Profile. */
+const DEFAULT_PROFILE: Omit<Profile, 'createdAt'> = {
+  examLabel: '',
+  examDate: null,
+  dailyGoalMinutes: 60,
+};
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => {
@@ -178,20 +180,20 @@ export const useAppStore = create<AppState>()(
         tutorPending: false,
         tutorFailedText: null,
 
-        completeOnboarding: (input) => {
+        completeOnboarding: (catalogIds) => {
+          set({ profile: { ...DEFAULT_PROFILE, createdAt: new Date().toISOString() } });
+          get().addCatalogCourses(catalogIds);
+        },
+        addCatalogCourses: (catalogIds) => {
+          const s = get();
+          const have = new Set(s.courses.map((c) => c.id));
+          const ids = new Set(catalogIds.filter((id) => !have.has(id)));
+          if (!ids.size) return;
           const now = new Date().toISOString();
           set({
-            profile: {
-              name: input.name.trim(),
-              program: input.program.trim(),
-              examLabel: input.examLabel.trim(),
-              examDate: input.examDate,
-              dailyGoalMinutes: input.dailyGoalMinutes,
-              createdAt: now,
-            },
-            courses: input.seedDemo ? buildDemoCourses() : [],
-            materials: input.seedDemo ? buildDemoMaterials() : [],
-            flashcards: input.seedDemo ? buildDemoFlashcards(now) : [],
+            courses: [...s.courses, ...buildDemoCourses().filter((c) => ids.has(c.id))],
+            materials: [...s.materials, ...buildDemoMaterials().filter((m) => ids.has(m.courseId))],
+            flashcards: [...s.flashcards, ...buildDemoFlashcards(now).filter((f) => ids.has(f.courseId))],
           });
         },
         updateProfile: (patch) => {
@@ -434,7 +436,16 @@ export const useAppStore = create<AppState>()(
     },
     {
       name: 'aof-rota-store',
-      version: 1,
+      version: 2,
+      // v1 stored a name and a program; v2 keeps no personal data, so those fields are dropped.
+      migrate: (persisted, version) => {
+        const state = persisted as Partial<AppData> & { profile?: (Profile & { name?: string; program?: string }) | null };
+        if (version < 2 && state.profile) {
+          const { examLabel, examDate, dailyGoalMinutes, createdAt } = state.profile;
+          state.profile = { examLabel, examDate, dailyGoalMinutes, createdAt };
+        }
+        return state as AppData;
+      },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s): AppData => ({
         profile: s.profile,

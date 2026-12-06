@@ -10,7 +10,7 @@ import { formatDateLong } from '@/lib/date';
 import { signOut, useAuthSession } from '@/services/supabase/auth';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 import type { ThemeMode } from '@/types/models';
 
 export default function ProfileScreen() {
@@ -30,34 +30,23 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <PageTitle title={t('profile.title')} />
+      <PageTitle title={t('profile.title')} subtitle={t('profile.subtitle')} />
 
-      <Card style={styles.profileCard}>
-        <View style={styles.profileHead}>
-          <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-            <Text variant="title" style={{ color: colors.onPrimary }}>
-              {profile.name.charAt(0).toLocaleUpperCase('tr-TR')}
-            </Text>
-          </View>
-          <View style={styles.flex}>
-            <Text variant="heading" numberOfLines={1}>
-              {profile.name}
-            </Text>
-            {profile.program ? (
-              <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                {profile.program}
-              </Text>
-            ) : null}
-            <Text variant="micro" color="textTertiary">
-              {t('profile.stats', { courses, cards, attempts })}
-            </Text>
-          </View>
-        </View>
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <InfoRow icon={CalendarDays} label={profile.examLabel || t('profile.examLabel')} value={profile.examDate ? formatDateLong(profile.examDate) : '—'} />
-        <InfoRow icon={Target} label={t('profile.dailyGoal')} value={t('common.minutes', { count: profile.dailyGoalMinutes })} />
-        <Button label={t('profile.edit')} icon={Pencil} variant="secondary" size="sm" onPress={() => router.push('/profile/edit')} />
-      </Card>
+      <Section title={t('profile.goals')}>
+        <Card style={styles.profileCard}>
+          <InfoRow
+            icon={CalendarDays}
+            label={profile.examLabel || t('profile.examDate')}
+            value={profile.examDate ? formatDateLong(profile.examDate) : t('profile.examUnset')}
+          />
+          <InfoRow icon={Target} label={t('profile.dailyGoal')} value={t('common.minutes', { count: profile.dailyGoalMinutes })} />
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <Text variant="micro" color="textTertiary">
+            {t('profile.stats', { courses, cards, attempts })}
+          </Text>
+          <Button label={t('profile.edit')} icon={Pencil} variant="secondary" size="sm" onPress={() => router.push('/profile/edit')} />
+        </Card>
+      </Section>
 
       <Section title={t('profile.appearance')}>
         <SegmentedControl<ThemeMode>
@@ -166,8 +155,6 @@ function InfoRow({ icon: Icon, label, value }: { icon: typeof Info; label: strin
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   profileCard: { gap: space.md },
-  profileHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  avatar: { width: 56, height: 56, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
   divider: { height: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   section: { gap: space.sm },

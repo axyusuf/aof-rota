@@ -5,7 +5,9 @@ import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
+import { CatalogCourseRow } from '@/components/courses/CatalogCourseRow';
 import { Button, FormTextField, PressableScale, Screen, ScreenHeader, Text } from '@/components/ui';
+import { COURSE_CATALOG } from '@/data/demo/courses';
 import { courseSchema, splitUnitTitles, type CourseForm } from '@/schemas/forms';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -15,6 +17,9 @@ export default function NewCourseScreen() {
   const { t } = useTranslation();
   const { colors, accent } = useTheme();
   const addCourse = useAppStore((s) => s.addCourse);
+  const addCatalogCourses = useAppStore((s) => s.addCatalogCourses);
+  const courses = useAppStore((s) => s.courses);
+  const available = COURSE_CATALOG.filter((entry) => !courses.some((c) => c.id === entry.id));
   const { control, handleSubmit } = useForm<CourseForm>({
     resolver: zodResolver(courseSchema),
     defaultValues: { name: '', code: '', accent: 'sky', units: '' },
@@ -31,8 +36,33 @@ export default function NewCourseScreen() {
       header={<ScreenHeader title={t('courses.newTitle')} backIcon={X} />}
       footer={<Button label={t('common.save')} icon={Check} onPress={onSubmit} fullWidth testID="course-save" />}
     >
+      {available.length ? (
+        <View style={styles.section}>
+          <Text variant="heading" accessibilityRole="header">
+            {t('courses.catalogTitle')}
+          </Text>
+          <Text variant="caption" color="textSecondary">
+            {t('courses.catalogBody')}
+          </Text>
+          {available.map((entry) => (
+            <CatalogCourseRow
+              key={entry.id}
+              entry={entry}
+              mode="add"
+              onPress={() => {
+                addCatalogCourses([entry.id]);
+                router.replace(`/course/${entry.id}`);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.form}>
-        <FormTextField control={control} name="name" label={t('courses.nameLabel')} placeholder={t('courses.namePlaceholder')} autoFocus />
+        <Text variant="heading" accessibilityRole="header">
+          {t('courses.customTitle')}
+        </Text>
+        <FormTextField control={control} name="name" label={t('courses.nameLabel')} placeholder={t('courses.namePlaceholder')} />
         <FormTextField
           control={control}
           name="code"
@@ -86,6 +116,7 @@ export default function NewCourseScreen() {
 }
 
 const styles = StyleSheet.create({
+  section: { gap: space.md },
   form: { gap: space.xl },
   accentWrap: { gap: space.sm },
   accents: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap' },

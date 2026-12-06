@@ -1,56 +1,49 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Switch, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { DateField } from '@/components/forms/DateField';
-import { MinutesField } from '@/components/forms/MinutesField';
+import { CatalogCourseRow } from '@/components/courses/CatalogCourseRow';
 import { RouteLine } from '@/components/route/RouteLine';
-import { Button, Card, FormTextField, Screen, Text } from '@/components/ui';
-import { parseDateInput } from '@/lib/date';
-import { onboardingSchema, type OnboardingForm } from '@/schemas/forms';
+import { Button, PressableScale, Screen, Text } from '@/components/ui';
+import { COURSE_CATALOG } from '@/data/demo/courses';
 import { useAppStore } from '@/store';
-import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 
+/**
+ * First launch. No sign-up and no personal questions: the student only picks the courses they
+ * take. Exam date and daily goal stay optional and can be set later from Profile.
+ */
 export default function OnboardingScreen() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
   const completeOnboarding = useAppStore((s) => s.completeOnboarding);
-  const [seedDemo, setSeedDemo] = useState(true);
-  const { control, handleSubmit, formState } = useForm<OnboardingForm>({
-    resolver: zodResolver(onboardingSchema),
-    defaultValues: { name: '', program: '', examLabel: 'Ara sınav', examDate: '', dailyGoal: '60' },
-  });
+  const [selected, setSelected] = useState<string[]>([]);
+  const allSelected = selected.length === COURSE_CATALOG.length;
 
-  const onSubmit = handleSubmit((v) => {
-    completeOnboarding({
-      name: v.name,
-      program: v.program,
-      examLabel: v.examLabel || 'Sınav',
-      examDate: v.examDate ? parseDateInput(v.examDate) : null,
-      dailyGoalMinutes: Number(v.dailyGoal),
-      seedDemo,
-    });
+  const toggle = (id: string) =>
+    setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+
+  const start = (ids: string[]) => {
+    completeOnboarding(ids);
     router.replace('/');
-  });
+  };
 
   return (
     <Screen
-      keyboard
       footer={
-        <Button
-          label={t('onboarding.submit')}
-          iconRight={ArrowRight}
-          onPress={onSubmit}
-          loading={formState.isSubmitting}
-          fullWidth
-          testID="onboarding-submit"
-        />
+        <View style={styles.footer}>
+          <Button
+            label={selected.length ? t('onboarding.startCount', { count: selected.length }) : t('onboarding.start')}
+            iconRight={ArrowRight}
+            onPress={() => start(selected)}
+            disabled={!selected.length}
+            fullWidth
+            testID="onboarding-start"
+          />
+          <Button label={t('onboarding.skip')} variant="ghost" size="sm" onPress={() => start([])} style={styles.skip} testID="onboarding-skip" />
+        </View>
       }
     >
       <Animated.View entering={FadeInDown.duration(500)} style={styles.hero}>
@@ -61,35 +54,35 @@ export default function OnboardingScreen() {
           {t('app.name')}
         </Text>
         <RouteLine stops={['done', 'done', 'current', 'todo', 'todo', 'todo']} startLabel={t('common.today')} endLabel="Sınav" />
-        <Text variant="title">{t('onboarding.title')}</Text>
+        <Text variant="title" accessibilityRole="header">
+          {t('onboarding.title')}
+        </Text>
         <Text variant="body" color="textSecondary">
           {t('onboarding.body')}
         </Text>
       </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.form}>
-        <FormTextField control={control} name="name" label={t('onboarding.nameLabel')} placeholder={t('onboarding.namePlaceholder')} autoComplete="given-name" autoFocus />
-        <FormTextField control={control} name="program" label={t('onboarding.programLabel')} placeholder={t('onboarding.programPlaceholder')} optional />
-        <FormTextField control={control} name="examLabel" label={t('onboarding.examLabelLabel')} placeholder={t('onboarding.examLabelPlaceholder')} optional />
-        <DateField control={control} name="examDate" label={t('onboarding.examDateLabel')} hint={t('onboarding.examDateHint')} optional />
-        <MinutesField control={control} name="dailyGoal" label={t('onboarding.goalLabel')} />
-
-        <Card style={styles.demoRow}>
-          <View style={styles.flex}>
-            <Text variant="bodyStrong">{t('onboarding.seedDemoLabel')}</Text>
-            <Text variant="caption" color="textSecondary">
-              {t('onboarding.seedDemoHint')}
+      <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.list}>
+        <View style={styles.listHead}>
+          <Text variant="caption" color="textSecondary">
+            {t('onboarding.selected', { count: selected.length })}
+          </Text>
+          <PressableScale
+            onPress={() => setSelected(allSelected ? [] : COURSE_CATALOG.map((c) => c.id))}
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text variant="caption" color="primary">
+              {allSelected ? t('onboarding.clearAll') : t('onboarding.selectAll')}
             </Text>
-          </View>
-          <Switch
-            value={seedDemo}
-            onValueChange={setSeedDemo}
-            accessibilityLabel={t('onboarding.seedDemoLabel')}
-            trackColor={{ true: colors.primary, false: colors.borderStrong }}
-            thumbColor={colors.onPrimary}
-          />
-        </Card>
-
+          </PressableScale>
+        </View>
+        {COURSE_CATALOG.map((entry) => (
+          <CatalogCourseRow key={entry.id} entry={entry} mode="select" selected={selected.includes(entry.id)} onPress={() => toggle(entry.id)} />
+        ))}
+        <Text variant="caption" color="textTertiary">
+          {t('onboarding.customHint')}
+        </Text>
         <Text variant="caption" color="textTertiary">
           {t('app.unofficial')}
         </Text>
@@ -101,7 +94,8 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   hero: { gap: space.md, paddingTop: space.xl },
   brand: { fontSize: 44, lineHeight: 52, letterSpacing: -1 },
-  form: { gap: space.xl },
-  demoRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  flex: { flex: 1, gap: space.xs },
+  list: { gap: space.md },
+  listHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  footer: { gap: space.xs },
+  skip: { alignSelf: 'center' },
 });

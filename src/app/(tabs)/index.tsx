@@ -37,7 +37,6 @@ const enter = (i: number) => FadeInDown.delay(60 * i).duration(420);
 export default function HomeScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const profile = useAppStore((s) => s.profile);
   const courses = useAppStore((s) => s.courses);
   const plan = useAppStore((s) => s.plan);
   const attempts = useAppStore((s) => s.attempts);
@@ -46,7 +45,6 @@ export default function HomeScreen() {
   const route = useRouteStops(plan?.courseIds);
   const { minutes, goal, todayTasks, tasksDone, streak } = useTodayProgress();
 
-  const firstName = profile?.name.split(' ')[0] ?? '';
   const inProgress = courses.filter((c) => c.units.some((u) => !completed[u.id]));
   const avg = recentAverage(attempts);
   const goalPct = goal ? Math.min(100, Math.round((minutes / goal) * 100)) : 0;
@@ -57,23 +55,12 @@ export default function HomeScreen() {
       <Animated.View entering={enter(0)} style={styles.header}>
         <View style={styles.flex}>
           <Text variant="title" numberOfLines={1}>
-            {t(greetingKey(), { name: firstName })}
+            {t(greetingKey())}
           </Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>
-            {profile?.program ? `${profile.program} · ` : ''}
             {t('app.slogan')}
           </Text>
         </View>
-        <PressableScale
-          onPress={() => router.navigate('/profile')}
-          accessibilityRole="button"
-          accessibilityLabel={t('tabs.profile')}
-          style={[styles.avatar, { backgroundColor: colors.primaryMuted }]}
-        >
-          <Text variant="heading" color="primary">
-            {firstName.charAt(0).toLocaleUpperCase('tr-TR')}
-          </Text>
-        </PressableScale>
       </Animated.View>
 
       {/* Exam route — the signature card */}
@@ -127,9 +114,12 @@ export default function HomeScreen() {
               </Text>
             </>
           ) : (
-            <Text variant="caption" color="textSecondary">
-              {t('home.routeEmpty')}
-            </Text>
+            <View style={styles.routeEmpty}>
+              <Text variant="caption" color="textSecondary" style={styles.flex}>
+                {t('home.routeEmpty')}
+              </Text>
+              <Button label={t('courses.add')} size="sm" onPress={() => router.push('/course/new')} />
+            </View>
           )}
         </Card>
       </Animated.View>
@@ -303,7 +293,7 @@ function QuickAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingTop: space.md },
-  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  routeEmpty: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   routeCard: { gap: space.md, padding: space.xl },
   countdownRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   bigNumber: { fontSize: 48, lineHeight: 54 },

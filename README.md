@@ -4,6 +4,8 @@
 
 Açıköğretim öğrencileri için yapay zekâ destekli çalışma asistanı: dersler ve üniteler, AI öğretmen, süreli sınav simülatörü, aralıklı tekrar kartları, otomatik çalışma planı ve istatistikler. Tek bir uygulamada.
 
+Kayıt ve kişisel bilgi gerekmez: öğrenci uygulamayı açar ve çalışacağı dersleri seçer. Ad, doğum tarihi gibi hiçbir kişisel veri istenmez ve saklanmaz.
+
 Uygulama bağımsızdır; herhangi bir üniversitenin resmî uygulaması değildir. "Demo" etiketli dersler, sorular ve kartlar örnek amaçlıdır.
 
 ## Teknoloji

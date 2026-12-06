@@ -10,7 +10,7 @@ const courses = buildDemoCourses();
 const knowledge: TutorKnowledge = {
   courses,
   completedUnits: {},
-  profile: { name: 'Ada', program: '', examLabel: 'Ara sınav', examDate: addDays(toDateKey(), 20), dailyGoalMinutes: 60, createdAt: '' },
+  profile: { examLabel: 'Ara sınav', examDate: addDays(toDateKey(), 20), dailyGoalMinutes: 60, createdAt: '' },
 };
 const tutor = new MockAiProvider(() => knowledge, 0);
 const ask = (text: string, courseIdx: number | null = null, unitIdx: number | null = null): TutorRequest => {

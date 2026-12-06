@@ -177,6 +177,17 @@ const seeds: CourseSeed[] = [
 
 export const DEMO_COURSE_IDS = seeds.map((s) => s.id);
 
+/** What the course picker shows: catalog entries the student can add to "Derslerim". */
+export const COURSE_CATALOG = seeds.map((s) => ({
+  id: s.id,
+  code: s.code,
+  name: s.name,
+  accent: s.accent,
+  unitCount: s.units.length,
+  isDemo: true,
+}));
+export type CatalogEntry = (typeof COURSE_CATALOG)[number];
+
 export function demoUnitId(courseId: string, order: number): string {
   return `${courseId}-u${order}`;
 }
