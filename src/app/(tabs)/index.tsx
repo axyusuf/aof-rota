@@ -7,6 +7,8 @@ import {
   ListChecks,
   NotebookPen,
   Sparkles,
+  Timer,
+  TriangleAlert,
   Trophy,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -17,10 +19,12 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { CourseCard } from '@/components/courses/CourseCard';
 import { TaskRow } from '@/components/plan/TaskRow';
 import { RouteLine } from '@/components/route/RouteLine';
-import { Button, Card, EmptyState, PressableScale, ProgressRing, SectionHeader, Screen, Text } from '@/components/ui';
+import { Button, Card, EmptyState, PressableScale, ProgressRing, SectionHeader, Screen, StreakPill, Text } from '@/components/ui';
 import { useNextExam, useRouteStops, useTodayProgress } from '@/hooks/useStudyStats';
 import { formatDateShort } from '@/lib/date';
+import { shuffle } from '@/lib/examScoring';
 import { recentAverage } from '@/lib/stats';
+import { fetchQuestions } from '@/services/content';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
@@ -41,13 +45,39 @@ export default function HomeScreen() {
   const plan = useAppStore((s) => s.plan);
   const attempts = useAppStore((s) => s.attempts);
   const completed = useAppStore((s) => s.completedUnits);
+  const wrongQuestions = useAppStore((s) => s.wrongQuestions);
+  const startExam = useAppStore((s) => s.startExam);
   const exam = useNextExam();
   const route = useRouteStops(plan?.courseIds);
   const { minutes, goal, todayTasks, tasksDone, streak } = useTodayProgress();
 
+  const wrongList = Object.values(wrongQuestions);
   const inProgress = courses.filter((c) => c.units.some((u) => !completed[u.id]));
   const avg = recentAverage(attempts);
   const goalPct = goal ? Math.min(100, Math.round((minutes / goal) * 100)) : 0;
+
+  const startRescueTest = async () => {
+    if (!wrongList.length) return;
+    const sorted = [...wrongList].sort((a, b) => b.wrongCount - a.wrongCount);
+    const weakUnitIds = new Set(sorted.map((w) => w.question.unitId));
+    const firstCourseId = sorted[0]?.question.courseId ?? null;
+    const bankPool = await fetchQuestions({ courseId: firstCourseId });
+    const relatedFromBank = bankPool.filter((q) => weakUnitIds.has(q.unitId));
+    const merged = Array.from(
+      new Map([...sorted.map((w) => w.question), ...relatedFromBank].map((q) => [q.id, q])).values(),
+    );
+    const questions = shuffle(merged).slice(0, 5);
+    if (!questions.length) return;
+    startExam({
+      title: 'Hata Avcısı · Kurtarma Testi',
+      mode: 'mistakes',
+      courseId: firstCourseId,
+      unitId: sorted[0]?.question.unitId ?? null,
+      questions,
+      timeLimitSec: 0,
+    });
+    router.push('/exam/run');
+  };
 
   return (
     <Screen>
@@ -61,6 +91,7 @@ export default function HomeScreen() {
             {t('app.slogan')}
           </Text>
         </View>
+        <StreakPill />
       </Animated.View>
 
       {/* Exam route — the signature card */}
@@ -164,6 +195,31 @@ export default function HomeScreen() {
         </Text>
       ) : null}
 
+      {/* Hata Avcısı — Weak Topic Rescue */}
+      {wrongList.length > 0 ? (
+        <Animated.View entering={enter(2)}>
+          <Card tone="elevated" style={[styles.rescueCard, { borderColor: `${colors.warning}66`, borderWidth: 1 }]}>
+            <View style={styles.rescueHead}>
+              <View style={[styles.tileIcon, { backgroundColor: colors.warningMuted }]}>
+                <TriangleAlert size={20} color={colors.warning} />
+              </View>
+              <View style={styles.flex}>
+                <Text variant="micro" color="warning" upper>
+                  Hata Avcısı · {wrongList.length} kayıtlı hata
+                </Text>
+                <Text variant="bodyStrong">Zayıf Olduğun Konulardan 5 Soruluk Kurtarma Testi</Text>
+              </View>
+            </View>
+            <Button
+              label="Kurtarma Testini Başlat"
+              icon={Sparkles}
+              onPress={() => void startRescueTest()}
+              fullWidth
+            />
+          </Card>
+        </Animated.View>
+      ) : null}
+
       {/* Today's plan */}
       <Animated.View entering={enter(3)} style={styles.section}>
         <SectionHeader
@@ -204,12 +260,15 @@ export default function HomeScreen() {
       <Animated.View entering={enter(4)} style={styles.section}>
         <SectionHeader title={t('home.quickActions')} />
         <View style={styles.quickGrid}>
-          <QuickAction icon={ClipboardCheck} label={t('home.quickExam')} onPress={() => router.push('/exam/setup')} />
-          <QuickAction icon={Layers} label={t('home.quickCards')} onPress={() => router.push('/flashcards')} />
-          <QuickAction icon={Sparkles} label={t('home.quickAsk')} onPress={() => router.navigate('/tutor')} />
+          <QuickAction icon={ClipboardCheck} label={t('home.quickExam')} desc={t('home.quickExamDesc')} onPress={() => router.push('/exam/setup')} />
+          <QuickAction icon={Layers} label={t('home.quickCards')} desc={t('home.quickCardsDesc')} onPress={() => router.push('/flashcards')} />
+          <QuickAction icon={Timer} label={t('home.quickFocus')} desc={t('home.quickFocusDesc')} onPress={() => router.push('/focus')} />
+          <QuickAction icon={TriangleAlert} label={t('home.quickMistakes')} desc={t('home.quickMistakesDesc')} onPress={() => router.push('/exam/setup?mode=practice')} />
+          <QuickAction icon={Sparkles} label={t('home.quickAsk')} desc={t('home.quickAskDesc')} onPress={() => router.navigate('/tutor')} />
           <QuickAction
             icon={NotebookPen}
             label={t('home.quickNote')}
+            desc={t('home.quickNoteDesc')}
             onPress={() => (courses[0] ? router.push(`/course/${courses[0].id}/note`) : router.push('/course/new'))}
           />
         </View>
@@ -273,7 +332,17 @@ export default function HomeScreen() {
   );
 }
 
-function QuickAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+function QuickAction({
+  icon: Icon,
+  label,
+  desc,
+  onPress,
+}: {
+  icon: LucideIcon;
+  label: string;
+  desc: string;
+  onPress: () => void;
+}) {
   const { colors } = useTheme();
   return (
     <PressableScale
@@ -282,9 +351,14 @@ function QuickAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: 
       accessibilityLabel={label}
       style={[styles.quick, { backgroundColor: colors.card, borderColor: colors.border }]}
     >
-      <Icon size={22} color={colors.primary} strokeWidth={2} />
-      <Text variant="caption" align="center" numberOfLines={1}>
+      <View style={[styles.quickIcon, { backgroundColor: colors.primaryMuted }]}>
+        <Icon size={18} color={colors.primary} strokeWidth={2} />
+      </View>
+      <Text variant="bodyStrong" numberOfLines={1}>
         {label}
+      </Text>
+      <Text variant="micro" color="textSecondary" numberOfLines={2}>
+        {desc}
       </Text>
     </PressableScale>
   );
@@ -304,19 +378,29 @@ const styles = StyleSheet.create({
   streakHint: { marginTop: -space.md },
   section: { gap: space.md },
   list: { gap: space.sm },
-  quickGrid: { flexDirection: 'row', gap: space.sm },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   quick: {
-    flex: 1,
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.xs,
+    flexBasis: '48%',
+    flexGrow: 1,
+    alignItems: 'flex-start',
+    gap: space.xs,
+    padding: space.md,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  quickIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.xs,
   },
   hScroll: { gap: space.md, paddingRight: space.lg },
   tutorCard: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   tutorIcon: { width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   tutorBtn: { marginTop: space.md },
   scoreCard: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  rescueCard: { gap: space.md },
+  rescueHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
 });

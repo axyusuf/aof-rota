@@ -1,18 +1,21 @@
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, Layers, RotateCcw, Trophy, X } from 'lucide-react-native';
-import { useState } from 'react';
+import { ArrowLeftRight, Layers, Sparkles, Trophy, X } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 
 import { FlipCard } from '@/components/cards/FlipCard';
-import { Button, EmptyState, ProgressBar, Screen, ScreenHeader, Text } from '@/components/ui';
+import { Button, EmptyState, IconButton, ProgressBar, Screen, ScreenHeader, Text } from '@/components/ui';
 import { shuffle } from '@/lib/examScoring';
 import { isDue } from '@/lib/leitner';
+import { askTutor } from '@/services/ai/tutorSession';
 import { getApp, useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
+import type { ReviewRating } from '@/types/models';
 
 export default function ReviewScreen() {
   const { t } = useTranslation();
@@ -36,13 +39,17 @@ export default function ReviewScreen() {
   });
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [reversed, setReversed] = useState(false);
   const [tally, setTally] = useState({ knew: 0, again: 0 });
   const [startedAt] = useState(() => Date.now());
   const [finished, setFinished] = useState(false);
+  const loggedRef = useRef(false);
+  const setTutorContext = useAppStore((s) => s.setTutorContext);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/flashcards'));
   const end = (reviewed: number) => {
-    if (!finished) {
+    if (!loggedRef.current) {
+      loggedRef.current = true;
       finishFlashcardSession({
         courseId: params.courseId ?? null,
         reviewed,
@@ -52,21 +59,49 @@ export default function ReviewScreen() {
     }
   };
 
+  useEffect(() => {
+    if (finished && !loggedRef.current) {
+      loggedRef.current = true;
+      finishFlashcardSession({
+        courseId: params.courseId ?? null,
+        reviewed: tally.knew + tally.again,
+        seconds: (Date.now() - startedAt) / 1000,
+      });
+    }
+  }, [finished, finishFlashcardSession, params.courseId, startedAt, tally.again, tally.knew]);
+
   const card = cards.find((f) => f.id === queue[index]);
   const course = courses.find((c) => c.id === card?.courseId);
   const unit = course?.units.find((u) => u.id === card?.unitId);
   const done = index >= queue.length;
 
-  const answer = (knew: boolean) => {
+  const answer = (rating: ReviewRating) => {
     if (!card) return;
-    if (Platform.OS !== 'web') void Haptics.impactAsync(knew ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium);
-    reviewFlashcard(card.id, knew);
-    const nextTally = { knew: tally.knew + (knew ? 1 : 0), again: tally.again + (knew ? 0 : 1) };
+    const isAgain = rating === 'again';
+    if (Platform.OS !== 'web') void Haptics.impactAsync(isAgain ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
+    reviewFlashcard(card.id, rating);
+    const nextTally = { knew: tally.knew + (isAgain ? 0 : 1), again: tally.again + (isAgain ? 1 : 0) };
     setTally(nextTally);
-    if (!knew) setQueue([...queue, card.id]);
+    if (isAgain) setQueue([...queue, card.id]);
     setFlipped(false);
     setIndex(index + 1);
-    if (knew && index + 1 >= queue.length) end(nextTally.knew + nextTally.again);
+    if (!isAgain && index + 1 >= queue.length) setFinished(true);
+  };
+
+  const swipeGesture = Gesture.Pan()
+    .activeOffsetX([-24, 24])
+    .runOnJS(true)
+    .onEnd((e) => {
+      if (!flipped) return;
+      if (e.translationX > 65) answer('good');
+      else if (e.translationX < -65) answer('again');
+    });
+
+  const askHint = () => {
+    if (!card) return;
+    setTutorContext({ courseId: card.courseId, unitId: card.unitId });
+    void askTutor(`Şu akıllı kart kavramını akılda kalıcı kısa bir örnekle açıklar mısın?\n\nKavram: ${card.front}`);
+    router.navigate('/tutor');
   };
 
   if (queue.length === 0) {
@@ -111,29 +146,47 @@ export default function ReviewScreen() {
             end(tally.knew + tally.again);
             close();
           }}
+          right={
+            <View style={styles.headerActions}>
+              <IconButton
+                icon={ArrowLeftRight}
+                label={t('cards.flipDirection')}
+                variant={reversed ? 'tinted' : 'plain'}
+                onPress={() => {
+                  setReversed((r) => !r);
+                  setFlipped(false);
+                }}
+              />
+              {card ? <IconButton icon={Sparkles} label={t('cards.askAiHint')} onPress={askHint} /> : null}
+            </View>
+          }
         />
       }
       footer={
         <View style={styles.footer}>
-          <Button label={t('cards.again')} icon={RotateCcw} variant="secondary" onPress={() => answer(false)} disabled={!flipped} style={styles.flex} fullWidth testID="card-again" />
-          <Button label={t('cards.knew')} icon={Check} onPress={() => answer(true)} disabled={!flipped} style={styles.flex} fullWidth testID="card-knew" />
+          <Button label={t('cards.ratings.again')} size="sm" variant="secondary" onPress={() => answer('again')} disabled={!flipped} style={styles.flex} fullWidth testID="card-again" />
+          <Button label={t('cards.ratings.hard')} size="sm" variant="secondary" onPress={() => answer('hard')} disabled={!flipped} style={styles.flex} fullWidth />
+          <Button label={t('cards.ratings.good')} size="sm" onPress={() => answer('good')} disabled={!flipped} style={styles.flex} fullWidth testID="card-knew" />
+          <Button label={t('cards.ratings.easy')} size="sm" onPress={() => answer('easy')} disabled={!flipped} style={styles.flex} fullWidth />
         </View>
       }
     >
       <ProgressBar value={(index / queue.length) * 100} color={colors.secondary} height={4} />
       {card ? (
-        <Animated.View key={`${card.id}-${index}`} entering={FadeIn.duration(250)}>
-          <FlipCard
-            front={card.front}
-            back={card.back}
-            flipped={flipped}
-            onFlip={() => setFlipped(!flipped)}
-            hint={t('cards.tapToFlip')}
-            caption={unit ? `${course?.code} · ${unit.title}` : (course?.code ?? '')}
-            isDemo={card.isDemo}
-            accentColor={course ? accent(course.accent) : colors.primary}
-          />
-        </Animated.View>
+        <GestureDetector gesture={swipeGesture}>
+          <Animated.View key={`${card.id}-${index}`} entering={FadeIn.duration(250)}>
+            <FlipCard
+              front={reversed ? card.back : card.front}
+              back={reversed ? card.front : card.back}
+              flipped={flipped}
+              onFlip={() => setFlipped(!flipped)}
+              hint={t('cards.tapToFlip')}
+              caption={unit ? `${course?.code} · ${unit.title}` : (course?.code ?? '')}
+              isDemo={card.isDemo}
+              accentColor={course ? accent(course.accent) : colors.primary}
+            />
+          </Animated.View>
+        </GestureDetector>
       ) : null}
       <View style={[styles.legend, { backgroundColor: colors.backgroundElevated }]}>
         <Text variant="caption" color="textSecondary" align="center">
@@ -146,7 +199,8 @@ export default function ReviewScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  footer: { flexDirection: 'row', gap: space.md },
+  headerActions: { flexDirection: 'row', gap: space.xs },
+  footer: { flexDirection: 'row', gap: space.xs },
   legend: { padding: space.sm, borderRadius: radius.sm },
   doneWrap: { alignItems: 'center', gap: space.md, paddingTop: space.huge },
   doneIcon: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },

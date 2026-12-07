@@ -5,10 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { CatalogCourseRow } from '@/components/courses/CatalogCourseRow';
+import { CatalogPicker } from '@/components/courses/CatalogPicker';
 import { RouteLine } from '@/components/route/RouteLine';
-import { Button, PressableScale, Screen, Text } from '@/components/ui';
-import { COURSE_CATALOG } from '@/data/demo/courses';
+import { Button, Screen, Text } from '@/components/ui';
 import { useAppStore } from '@/store';
 import { space } from '@/theme/tokens';
 
@@ -20,13 +19,33 @@ export default function OnboardingScreen() {
   const { t } = useTranslation();
   const completeOnboarding = useAppStore((s) => s.completeOnboarding);
   const [selected, setSelected] = useState<string[]>([]);
-  const allSelected = selected.length === COURSE_CATALOG.length;
+  const [semesterByCode, setSemesterByCode] = useState<Record<string, number | null>>({});
 
-  const toggle = (id: string) =>
-    setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const toggle = (code: string, semester: number | null) => {
+    setSelected((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]));
+    if (semester != null) setSemesterByCode((prev) => ({ ...prev, [code]: semester }));
+  };
+
+  const toggleMany = (codes: string[], select: boolean, semester: number | null) => {
+    setSelected((prev) => {
+      const set = new Set(prev);
+      for (const c of codes) {
+        if (select) set.add(c);
+        else set.delete(c);
+      }
+      return [...set];
+    });
+    if (select && semester != null) {
+      setSemesterByCode((prev) => {
+        const next = { ...prev };
+        for (const c of codes) next[c] = semester;
+        return next;
+      });
+    }
+  };
 
   const start = (ids: string[]) => {
-    completeOnboarding(ids);
+    completeOnboarding(ids, semesterByCode);
     router.replace('/');
   };
 
@@ -67,19 +86,16 @@ export default function OnboardingScreen() {
           <Text variant="caption" color="textSecondary">
             {t('onboarding.selected', { count: selected.length })}
           </Text>
-          <PressableScale
-            onPress={() => setSelected(allSelected ? [] : COURSE_CATALOG.map((c) => c.id))}
-            accessibilityRole="button"
-            hitSlop={8}
-          >
-            <Text variant="caption" color="primary">
-              {allSelected ? t('onboarding.clearAll') : t('onboarding.selectAll')}
-            </Text>
-          </PressableScale>
+          {selected.length > 0 ? (
+            <Button label={t('onboarding.clearAll')} variant="ghost" size="sm" onPress={() => setSelected([])} />
+          ) : null}
         </View>
-        {COURSE_CATALOG.map((entry) => (
-          <CatalogCourseRow key={entry.id} entry={entry} mode="select" selected={selected.includes(entry.id)} onPress={() => toggle(entry.id)} />
-        ))}
+        <CatalogPicker
+          mode="select"
+          selected={selected}
+          onToggle={toggle}
+          onToggleMany={toggleMany}
+        />
         <Text variant="caption" color="textTertiary">
           {t('onboarding.customHint')}
         </Text>

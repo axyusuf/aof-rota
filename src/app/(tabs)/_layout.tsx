@@ -1,6 +1,8 @@
 import { Tabs } from 'expo-router/tabs';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 
+import { AdBanner } from '@/components/AdBanner';
 import { TabBar } from '@/components/TabBar';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -9,7 +11,12 @@ export default function TabsLayout() {
   const { colors } = useTheme();
   return (
     <Tabs
-      tabBar={(props) => <TabBar {...props} />}
+      tabBar={(props) => (
+        <View>
+          <AdBanner />
+          <TabBar {...props} />
+        </View>
+      )}
       detachInactiveScreens
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}
     >

@@ -9,7 +9,9 @@ import {
   Link as LinkIcon,
   NotebookPen,
   Plus,
+  Sparkles,
   Trash2,
+  TriangleAlert,
   Video,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -35,8 +37,9 @@ import {
 } from '@/components/ui';
 import { useCourse } from '@/hooks/useStudyStats';
 import { formatDateShort, toDateKey } from '@/lib/date';
+import { shuffle } from '@/lib/examScoring';
 import { courseProgress } from '@/lib/stats';
-import { questionCount } from '@/services/content';
+import { fetchQuestions, questionCount } from '@/services/content';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
@@ -53,6 +56,8 @@ export default function CourseDetailScreen() {
   const completed = useAppStore((s) => s.completedUnits);
   const allNotes = useAppStore((s) => s.notes);
   const allMaterials = useAppStore((s) => s.materials);
+  const wrongQuestions = useAppStore((s) => s.wrongQuestions);
+  const startExam = useAppStore((s) => s.startExam);
   const setUnitDone = useAppStore((s) => s.setUnitDone);
   const deleteNote = useAppStore((s) => s.deleteNote);
   const deleteMaterial = useAppStore((s) => s.deleteMaterial);
@@ -74,6 +79,29 @@ export default function CourseDetailScreen() {
   const notes = allNotes.filter((n) => n.courseId === course.id);
   const materials = allMaterials.filter((m) => m.courseId === course.id);
   const qCount = questionCount({ courseId: course.id });
+  const courseWrongList = Object.values(wrongQuestions).filter((w) => w.question.courseId === course.id);
+
+  const startCourseRescue = async () => {
+    if (!courseWrongList.length) return;
+    const sorted = [...courseWrongList].sort((a, b) => b.wrongCount - a.wrongCount);
+    const weakUnitIds = new Set(sorted.map((w) => w.question.unitId));
+    const bankPool = await fetchQuestions({ courseId: course.id });
+    const relatedFromBank = bankPool.filter((q) => weakUnitIds.has(q.unitId));
+    const merged = Array.from(
+      new Map([...sorted.map((w) => w.question), ...relatedFromBank].map((q) => [q.id, q])).values(),
+    );
+    const questions = shuffle(merged).slice(0, 5);
+    if (!questions.length) return;
+    startExam({
+      title: `${course.code} · Hata Avcısı`,
+      mode: 'mistakes',
+      courseId: course.id,
+      unitId: sorted[0]?.question.unitId ?? null,
+      questions,
+      timeLimitSec: 0,
+    });
+    router.push('/exam/run');
+  };
 
   return (
     <Screen header={<ScreenHeader title={course.code} />}>
@@ -109,6 +137,28 @@ export default function CourseDetailScreen() {
           </Text>
         </View>
       </Card>
+
+      {courseWrongList.length > 0 ? (
+        <Card style={[styles.rescueCard, { borderColor: `${colors.warning}66`, borderWidth: 1 }]}>
+          <View style={styles.examCard}>
+            <View style={[styles.examIcon, { backgroundColor: colors.warningMuted }]}>
+              <TriangleAlert size={20} color={colors.warning} />
+            </View>
+            <View style={styles.flex}>
+              <Text variant="micro" color="warning" upper>
+                Hata Avcısı · {courseWrongList.length} kayıtlı hata
+              </Text>
+              <Text variant="bodyStrong">Zayıf Olduğun Konulardan 5 Soruluk Kurtarma Testi</Text>
+            </View>
+          </View>
+          <Button
+            label="Kurtarma Testini Başlat"
+            icon={Sparkles}
+            onPress={() => void startCourseRescue()}
+            fullWidth
+          />
+        </Card>
+      ) : null}
 
       <SegmentedControl<Tab>
         value={tab}
@@ -257,6 +307,7 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   title: { marginTop: space.sm },
   examCard: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  rescueCard: { gap: space.md },
   examIcon: { width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   unitRow: {
     flexDirection: 'row',

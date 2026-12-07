@@ -1,4 +1,4 @@
-import type { Flashcard, LeitnerBox } from '@/types/models';
+import type { Flashcard, LeitnerBox, ReviewRating } from '@/types/models';
 
 /** Days until the next review once a card reaches each box. Box 1 is due immediately. */
 export const BOX_INTERVAL_DAYS: Record<LeitnerBox, number> = { 1: 0, 2: 1, 3: 3, 4: 7, 5: 14 };
@@ -8,12 +8,31 @@ export function isDue(card: Flashcard, now: Date = new Date()): boolean {
 }
 
 /**
- * "Bildim" moves the card one box up (max 5) and schedules it later;
- * "Tekrar et" sends it back to box 1, due again right away.
+ * Schedules the next review for a flashcard. Supports both legacy boolean (`knew`)
+ * and 4-level ratings (`again` / `hard` / `good` / `easy`).
  */
-export function reviewCard(card: Flashcard, knew: boolean, now: Date = new Date()): Flashcard {
-  const box = (knew ? Math.min(5, card.box + 1) : 1) as LeitnerBox;
-  const next = new Date(now.getTime() + BOX_INTERVAL_DAYS[box] * 86_400_000);
+export function reviewCard(
+  card: Flashcard,
+  outcome: boolean | ReviewRating,
+  now: Date = new Date(),
+): Flashcard {
+  const rating: ReviewRating = typeof outcome === 'boolean' ? (outcome ? 'good' : 'again') : outcome;
+  let box: LeitnerBox;
+  let intervalDays: number;
+  if (rating === 'again') {
+    box = 1;
+    intervalDays = 0;
+  } else if (rating === 'hard') {
+    box = Math.max(1, card.box) as LeitnerBox;
+    intervalDays = 1;
+  } else if (rating === 'easy') {
+    box = Math.min(5, card.box + 2) as LeitnerBox;
+    intervalDays = BOX_INTERVAL_DAYS[box];
+  } else {
+    box = Math.min(5, card.box + 1) as LeitnerBox;
+    intervalDays = BOX_INTERVAL_DAYS[box];
+  }
+  const next = new Date(now.getTime() + intervalDays * 86_400_000);
   return {
     ...card,
     box,

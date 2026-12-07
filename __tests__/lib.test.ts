@@ -1,8 +1,8 @@
 import { DEMO_QUESTIONS } from '@/data/demo/questions';
 import { addDays, diffDays, formatClock, formatDateInput, parseDateInput } from '@/lib/date';
-import { defaultTimeLimitSec, scoreExam, shuffle } from '@/lib/examScoring';
+import { computeAofNet, defaultTimeLimitSec, scoreExam, shuffle } from '@/lib/examScoring';
 import { boxDistribution, isDue, isMastered, reviewCard } from '@/lib/leitner';
-import { activeDays, courseProgress, examTotals, minutesByDay, recentAverage } from '@/lib/stats';
+import { activeDays, activityHeatmap, courseProgress, examTotals, minutesByDay, recentAverage } from '@/lib/stats';
 import { computeStreak } from '@/lib/streak';
 import { buildDemoCourses } from '@/data/demo/courses';
 import type { ExamAttempt, Flashcard, StudySession } from '@/types/models';
@@ -39,6 +39,11 @@ describe('exam scoring', () => {
   });
   it('shuffles without losing items', () => {
     expect(shuffle([1, 2, 3, 4]).sort()).toEqual([1, 2, 3, 4]);
+  });
+  it('applies AÖF 4-wrong-1-right net penalty and clamps at zero', () => {
+    expect(computeAofNet(6, 4, 10, true)).toEqual({ netScore: 5, netPct: 50 });
+    expect(computeAofNet(1, 8, 10, true)).toEqual({ netScore: 0, netPct: 0 });
+    expect(computeAofNet(6, 4, 10, false)).toEqual({ netScore: 6, netPct: 60 });
   });
 });
 
@@ -91,6 +96,11 @@ describe('leitner', () => {
     expect(isMastered(card(3))).toBe(false);
     expect(boxDistribution([card(1), card(1), card(5)])).toEqual({ 1: 2, 2: 0, 3: 0, 4: 0, 5: 1 });
   });
+  it('supports 4-level ratings (again, hard, good, easy)', () => {
+    expect(reviewCard(card(2), 'easy', now).box).toBe(4);
+    expect(reviewCard(card(3), 'hard', now).box).toBe(3);
+    expect(reviewCard(card(4), 'again', now).box).toBe(1);
+  });
 });
 
 describe('streak', () => {
@@ -139,5 +149,11 @@ describe('stats', () => {
     expect(examTotals(attempts)).toEqual({ attempts: 4, questions: 40, correct: 26, accuracy: 65 });
     expect(recentAverage(attempts)).toBe(80);
     expect(recentAverage([])).toBeNull();
+  });
+  it('builds an activity heatmap with 0-4 intensity levels', () => {
+    const cells = activityHeatmap([session('2026-12-06', 65), session('2026-12-05', 20)], [], '2026-12-06', 7);
+    expect(cells).toHaveLength(7);
+    expect(cells[5].level).toBe(2);
+    expect(cells[6].level).toBe(4);
   });
 });

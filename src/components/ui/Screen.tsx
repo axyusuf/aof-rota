@@ -156,6 +156,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   headerTitle: { flex: 1, alignItems: 'center', paddingHorizontal: space.sm },
-  headerRight: { minWidth: layout.minTouchTarget, alignItems: 'flex-end' },
+  headerRight: { minWidth: layout.minTouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm, paddingRight: space.xs },
   pageTitle: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingTop: space.md },
 });

@@ -15,7 +15,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { layout, radius, space, typeScale } from '@/theme/tokens';
 import type { ChatMessage } from '@/types/models';
 
-const SUGGESTIONS = ['explain', 'quiz', 'summary', 'plan'] as const;
+const SUGGESTIONS = ['explain', 'quiz', 'weakTest', 'summary', 'plan'] as const;
 
 export default function TutorScreen() {
   const { t } = useTranslation();

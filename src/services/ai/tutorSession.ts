@@ -1,6 +1,7 @@
 import { uid } from '@/lib/id';
 import { getApp, useAppStore } from '@/store';
 
+import { buildAiContext } from './actions';
 import { aiProvider } from './index';
 
 /**
@@ -25,10 +26,7 @@ export async function askTutor(text: string, { retry = false }: { retry?: boolea
   try {
     const reply = await aiProvider.send({
       messages: chat.slice(-12).map((m) => ({ role: m.role, content: m.content })),
-      context: {
-        course: course ? { id: course.id, name: course.name, code: course.code } : null,
-        unit: unit ? { id: unit.id, title: unit.title, summary: unit.summary, keyPoints: unit.keyPoints } : null,
-      },
+      context: buildAiContext(course, unit),
     });
     getApp().addChatMessage({
       id: uid('m_'),

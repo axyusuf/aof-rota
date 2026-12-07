@@ -53,3 +53,12 @@ example
 # test / tooling output
 .playwright-mcp/
 coverage/
+
+# Derleme çıktıları ve yerel notlar (GitHub dışı)
+*.apk
+*.aab
+supabase/.temp/
+CLAUDE.md
+AGENTS.md
+OZET.md
+.claude/

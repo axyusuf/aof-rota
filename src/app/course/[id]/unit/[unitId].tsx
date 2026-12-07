@@ -1,11 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { BookOpen, CircleCheck, ClipboardCheck, Layers, NotebookPen, Sparkles } from 'lucide-react-native';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { Button, Card, DemoBadge, EmptyState, Screen, ScreenHeader, Text } from '@/components/ui';
+import { Badge, Button, Card, DemoBadge, EmptyState, Screen, ScreenHeader, Text } from '@/components/ui';
 import { useCourse } from '@/hooks/useStudyStats';
+import { aiErrorKey, generateCards, generateQuestions, generateUnitSummary } from '@/services/ai/actions';
+import { isRealAiEnabled } from '@/services/ai/client';
 import { questionCount } from '@/services/content';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -19,7 +22,12 @@ export default function UnitScreen() {
   const done = useAppStore((s) => Boolean(s.completedUnits[unitId]));
   const cardCount = useAppStore((s) => s.flashcards.filter((f) => f.unitId === unitId).length);
   const setUnitDone = useAppStore((s) => s.setUnitDone);
+  const setUnitContent = useAppStore((s) => s.setUnitContent);
+  const addFlashcards = useAppStore((s) => s.addFlashcards);
+  const startExam = useAppStore((s) => s.startExam);
   const setTutorContext = useAppStore((s) => s.setTutorContext);
+  const [busy, setBusy] = useState<'summary' | 'quiz' | 'cards' | null>(null);
+  const [aiMessage, setAiMessage] = useState<{ tone: 'danger' | 'secondary'; text: string } | null>(null);
   const unit = course?.units.find((u) => u.id === unitId);
 
   if (!course || !unit) {
@@ -32,6 +40,57 @@ export default function UnitScreen() {
 
   const color = accent(course.accent);
   const qCount = questionCount({ unitId: unit.id });
+
+  const handleGenerateSummary = async () => {
+    if (busy) return;
+    setBusy('summary');
+    setAiMessage(null);
+    try {
+      const res = await generateUnitSummary(course, unit);
+      setUnitContent(unit.id, res.summary, res.keyPoints);
+    } catch (e) {
+      setAiMessage({ tone: 'danger', text: t(aiErrorKey(e)) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleGenerateQuiz = async () => {
+    if (busy) return;
+    setBusy('quiz');
+    setAiMessage(null);
+    try {
+      const questions = await generateQuestions(course, unit, 5);
+      startExam({
+        title: unit.title,
+        mode: 'unit',
+        courseId: course.id,
+        unitId: unit.id,
+        questions,
+        timeLimitSec: questions.length * 90,
+      });
+      router.push('/exam/run');
+    } catch (e) {
+      setAiMessage({ tone: 'danger', text: t(aiErrorKey(e)) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleGenerateCards = async () => {
+    if (busy) return;
+    setBusy('cards');
+    setAiMessage(null);
+    try {
+      const cards = await generateCards(course, unit, 8);
+      addFlashcards(cards.map((c) => ({ courseId: course.id, unitId: unit.id, front: c.front, back: c.back })));
+      setAiMessage({ tone: 'secondary', text: t('course.cardsCreated', { count: cards.length }) });
+    } catch (e) {
+      setAiMessage({ tone: 'danger', text: t(aiErrorKey(e)) });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <Screen
@@ -61,6 +120,7 @@ export default function UnitScreen() {
             </View>
           ) : null}
           {unit.isDemo ? <DemoBadge long /> : null}
+          {unit.aiContent ? <Badge label={t('course.aiBadge')} tone="primary" /> : null}
         </View>
         <Text variant="title" accessibilityRole="header">
           {unit.title}
@@ -73,11 +133,31 @@ export default function UnitScreen() {
             <Text variant="body" style={styles.summaryText}>
               {unit.summary}
             </Text>
+            {unit.aiContent ? (
+              <Text variant="micro" color="textTertiary">
+                {t('course.aiSummaryNote')}
+              </Text>
+            ) : null}
           </Card>
         ) : (
-          <EmptyState icon={Sparkles} title={unit.title} body={t('course.noSummary')} compact />
+          <EmptyState
+            icon={Sparkles}
+            title={unit.title}
+            body={t('course.noSummary')}
+            actionLabel={isRealAiEnabled ? (busy === 'summary' ? t('course.generating') : t('course.generateSummary')) : undefined}
+            onAction={isRealAiEnabled ? () => void handleGenerateSummary() : undefined}
+            compact
+          />
         )}
       </Animated.View>
+
+      {aiMessage ? (
+        <Card>
+          <Text variant="caption" color={aiMessage.tone}>
+            {aiMessage.text}
+          </Text>
+        </Card>
+      ) : null}
 
       {unit.keyPoints.length ? (
         <Animated.View entering={FadeInDown.delay(140).duration(400)} style={styles.section}>
@@ -100,6 +180,21 @@ export default function UnitScreen() {
             title={t('course.unitTest')}
             body={t('course.unitTestBody', { count: qCount })}
             onPress={() => router.push(`/exam/setup?courseId=${course.id}&unitId=${unit.id}`)}
+          />
+        ) : isRealAiEnabled ? (
+          <ActionCard
+            icon={ClipboardCheck}
+            title={busy === 'quiz' ? t('course.generating') : t('course.generateTest')}
+            body={t('course.generateTestBody')}
+            onPress={() => void handleGenerateQuiz()}
+          />
+        ) : null}
+        {isRealAiEnabled ? (
+          <ActionCard
+            icon={Layers}
+            title={busy === 'cards' ? t('course.generating') : t('course.generateCards')}
+            body={t('course.generateCardsBody')}
+            onPress={() => void handleGenerateCards()}
           />
         ) : null}
         <ActionCard

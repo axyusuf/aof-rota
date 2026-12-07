@@ -9,5 +9,6 @@ export { PageTitle, Screen, ScreenHeader } from './Screen';
 export { SectionHeader } from './SectionHeader';
 export { SegmentedControl } from './SegmentedControl';
 export { Skeleton, SkeletonList } from './Skeleton';
+export { StreakPill } from './StreakPill';
 export { Text } from './Text';
 export { FormTextField, TextField, translateError } from './TextField';

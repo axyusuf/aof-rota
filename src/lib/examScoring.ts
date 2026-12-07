@@ -22,6 +22,27 @@ export function scoreExam(questions: Question[], answers: (number | null)[]): Ex
   return { correct, wrong, empty, scorePct };
 }
 
+export interface AofNetScore {
+  netScore: number;
+  netPct: number;
+}
+
+/**
+ * Anadolu AÖF scoring: 4 wrong answers deduct 1 correct answer when `applyPenalty` is true.
+ * Clamped at 0 so negative nets never produce negative percentages.
+ */
+export function computeAofNet(
+  correct: number,
+  wrong: number,
+  total: number,
+  applyPenalty = true,
+): AofNetScore {
+  const rawNet = applyPenalty ? correct - wrong / 4 : correct;
+  const netScore = Math.max(0, Math.round(rawNet * 100) / 100);
+  const netPct = total ? Math.round((netScore / total) * 100) : 0;
+  return { netScore, netPct };
+}
+
 /** Default time budget: 1.5 minutes per question, rounded up to whole minutes. */
 export function defaultTimeLimitSec(questionCount: number): number {
   return Math.ceil(questionCount * 1.5) * 60;

@@ -15,6 +15,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { initAds } from '@/services/monetization/ads';
+import { initSubscriptions } from '@/services/monetization/subscription';
 import { useAppStore } from '@/store';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
@@ -39,6 +41,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
+
+  useEffect(() => {
+    void initAds();
+    void initSubscriptions((adFree) => useAppStore.getState().setAdFree(adFree));
+  }, []);
 
   if (!ready) return null;
 
@@ -95,7 +102,6 @@ function RootNavigator() {
           <Stack.Screen name="plan/index" />
           <Stack.Screen name="plan/setup" />
           <Stack.Screen name="profile/edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="account" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         </Stack.Protected>
         <Stack.Protected guard={!onboarded} redirectTo="/">
           <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />

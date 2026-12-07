@@ -30,7 +30,7 @@ export function SegmentedControl<T extends string>({
             pressedScale={0.98}
             style={[styles.item, selected && { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
           >
-            <Text variant="caption" color={selected ? 'text' : 'textSecondary'} numberOfLines={1}>
+            <Text variant="caption" color={selected ? 'text' : 'textSecondary'} numberOfLines={1} style={styles.label}>
               {o.label}
             </Text>
           </PressableScale>
@@ -50,6 +50,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm + 1,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
-    paddingHorizontal: space.sm,
+    paddingHorizontal: space.xs,
+  },
+  label: {
+    fontSize: 12.5,
   },
 });

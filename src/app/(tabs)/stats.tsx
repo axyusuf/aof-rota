@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { CircleCheck, Clock, Flame, Target, type LucideIcon } from 'lucide-react-native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,12 +7,13 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { BarChart } from '@/components/charts/BarChart';
 import { ChartCard } from '@/components/charts/ChartCard';
+import { Heatmap } from '@/components/charts/Heatmap';
 import { LineChart } from '@/components/charts/LineChart';
-import { Card, PageTitle, ProgressBar, Screen, Text } from '@/components/ui';
+import { Button, Card, PageTitle, ProgressBar, Screen, Text } from '@/components/ui';
 import { useToday } from '@/hooks/useStudyStats';
 import { formatDateShort, toDateKey, weekdayShort } from '@/lib/date';
 import { boxDistribution } from '@/lib/leitner';
-import { activeDays, courseProgress, examTotals, minutesByDay } from '@/lib/stats';
+import { activeDays, activityHeatmap, courseProgress, examTotals, minutesByDay, weakUnits } from '@/lib/stats';
 import { computeStreak } from '@/lib/streak';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -42,6 +44,8 @@ export default function StatsScreen() {
     [attempts],
   );
   const boxes = boxDistribution(cards);
+  const heatmap = useMemo(() => activityHeatmap(sessions, tasks, today, 84), [sessions, tasks, today]);
+  const weak = useMemo(() => weakUnits(attempts, courses, 3), [attempts, courses]);
   const formatMinutes = (m: number) => (m >= 60 ? t('stats.hoursMinutes', { h: Math.floor(m / 60), m: m % 60 }) : t('common.minutes', { count: m }));
 
   return (
@@ -132,6 +136,46 @@ export default function StatsScreen() {
         </Animated.View>
       ) : null}
 
+      <Animated.View entering={FadeInDown.delay(280).duration(380)}>
+        <ChartCard title={t('stats.heatmapTitle')} meta={t('stats.heatmapMeta')}>
+          <Heatmap
+            cells={heatmap}
+            summaryLabel={`${t('stats.heatmapTitle')}: ${heatmap.filter((c) => c.minutes > 0).length} aktif gün`}
+          />
+        </ChartCard>
+      </Animated.View>
+
+      {weak.length ? (
+        <Animated.View entering={FadeInDown.delay(320).duration(380)}>
+          <Card style={styles.weakCard}>
+            <Text variant="heading">{t('stats.weakUnitsTitle')}</Text>
+            <Text variant="caption" color="textSecondary">
+              {t('stats.weakUnitsBody')}
+            </Text>
+            <View style={styles.courseList}>
+              {weak.map((w) => (
+                <View key={w.unitId} style={styles.weakRow}>
+                  <View style={styles.flex}>
+                    <Text variant="bodyStrong" numberOfLines={1}>
+                      {w.unitTitle}
+                    </Text>
+                    <Text variant="caption" color="warning">
+                      {w.courseName} · {t('stats.weakUnitsAccuracy', { pct: w.accuracyPct, count: w.total })}
+                    </Text>
+                  </View>
+                  <Button
+                    label={t('stats.weakUnitsPractice')}
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => router.push(`/exam/setup?courseId=${w.courseId}&unitId=${w.unitId}&mode=practice`)}
+                  />
+                </View>
+              ))}
+            </View>
+          </Card>
+        </Animated.View>
+      ) : null}
+
       {!sessions.length && !attempts.length ? (
         <Card tone="primary">
           <Text variant="bodyStrong">{t('stats.emptyTitle')}</Text>
@@ -170,4 +214,6 @@ const styles = StyleSheet.create({
   courseList: { gap: space.md },
   courseRow: { gap: space.xs },
   courseHead: { flexDirection: 'row', gap: space.sm },
+  weakCard: { gap: space.sm },
+  weakRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

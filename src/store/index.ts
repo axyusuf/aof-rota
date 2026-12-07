@@ -2,13 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { buildCourseFromCatalog } from '@/data/catalog';
 import { buildDemoCourses, buildDemoMaterials } from '@/data/demo/courses';
 import { buildDemoFlashcards } from '@/data/demo/flashcards';
 import { toDateKey } from '@/lib/date';
-import { scoreExam } from '@/lib/examScoring';
+import { computeAofNet, scoreExam } from '@/lib/examScoring';
 import { uid } from '@/lib/id';
 import { reviewCard } from '@/lib/leitner';
 import { generatePlan } from '@/lib/planGenerator';
+import { deleteRemoteIdentity } from '@/services/supabase/auth';
 import type { CourseAccent } from '@/theme/tokens';
 import type {
   ChatMessage,
@@ -23,6 +25,7 @@ import type {
   Note,
   Profile,
   Question,
+  ReviewRating,
   SessionSource,
   StudyPlan,
   StudySession,
@@ -30,17 +33,22 @@ import type {
   TaskType,
   ThemeMode,
   TutorContext,
+  WrongQuestionEntry,
 } from '@/types/models';
 
 export interface AppData {
   profile: Profile | null;
   themeMode: ThemeMode;
+  isAdFree: boolean;
   courses: Course[];
   /** unitId -> ISO time the unit was completed. */
   completedUnits: Record<string, string>;
   notes: Note[];
   materials: Material[];
   flashcards: Flashcard[];
+  aiQuestions: Question[];
+  wrongQuestions: Record<string, WrongQuestionEntry>;
+  savedQuestions: Record<string, Question>;
   activeExam: ExamSession | null;
   attempts: ExamAttempt[];
   plan: StudyPlan | null;
@@ -80,16 +88,18 @@ interface AppActions {
   tutorPending: boolean;
   tutorFailedText: string | null;
   /** First launch: the student only picks courses; nothing personal is asked. */
-  completeOnboarding: (catalogIds: string[]) => void;
-  /** Adds catalog courses (with their demo materials and cards); already-added ones are skipped. */
-  addCatalogCourses: (catalogIds: string[]) => void;
+  completeOnboarding: (catalogIds: string[], semesterByCode?: Record<string, number | null>) => void;
+  /** Adds demo or catalog courses (with demo materials/cards when demo); already-added ones are skipped. */
+  addCatalogCourses: (catalogIds: string[], semesterByCode?: Record<string, number | null>) => void;
   updateProfile: (patch: Partial<Profile>) => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setAdFree: (isAdFree: boolean) => void;
   resetAll: () => void;
 
   addCourse: (input: NewCourseInput) => string;
   deleteCourse: (courseId: string) => void;
   setUnitDone: (unitId: string, done: boolean) => void;
+  setUnitContent: (unitId: string, summary: string, keyPoints: string[]) => void;
 
   addNote: (input: { courseId: string; unitId: string | null; title: string; body: string }) => void;
   updateNote: (id: string, patch: { title: string; body: string }) => void;
@@ -98,12 +108,18 @@ interface AppActions {
   addMaterial: (input: { courseId: string; title: string; url: string; kind: MaterialKind }) => void;
   deleteMaterial: (id: string) => void;
 
-  addFlashcard: (input: { courseId: string; unitId: string | null; front: string; back: string }) => void;
+  addFlashcard: (input: { courseId: string; unitId: string | null; front: string; back: string; isAi?: boolean }) => void;
+  addFlashcards: (items: { courseId: string; unitId: string | null; front: string; back: string; isAi?: boolean }[]) => void;
   deleteFlashcard: (id: string) => void;
-  reviewFlashcard: (id: string, knew: boolean) => void;
+  reviewFlashcard: (id: string, outcome: boolean | ReviewRating) => void;
   finishFlashcardSession: (input: { courseId: string | null; reviewed: number; seconds: number }) => void;
 
-  startExam: (input: StartExamInput) => void;
+  saveAiQuestions: (questions: Question[]) => void;
+  toggleSavedQuestion: (question: Question) => void;
+  removeWrongQuestion: (questionId: string) => void;
+  logFocusSession: (input: { courseId: string | null; minutes: number }) => void;
+
+  startExam: (input: StartExamInput & { applyPenalty?: boolean }) => void;
   answerQuestion: (index: number, option: number | null) => void;
   goToQuestion: (index: number) => void;
   finishExam: (timedOut: boolean) => string | null;
@@ -124,10 +140,14 @@ const initialData: AppData = {
   profile: null,
   themeMode: 'dark',
   courses: [],
+  isAdFree: false,
   completedUnits: {},
   notes: [],
   materials: [],
   flashcards: [],
+  aiQuestions: [],
+  wrongQuestions: {},
+  savedQuestions: {},
   activeExam: null,
   attempts: [],
   plan: null,
@@ -144,6 +164,8 @@ const DEFAULT_PROFILE: Omit<Profile, 'createdAt'> = {
   examLabel: '',
   examDate: null,
   dailyGoalMinutes: 60,
+  dailyQuestionGoal: 20,
+  useNetScoring: true,
 };
 
 export const useAppStore = create<AppState>()(
@@ -180,20 +202,28 @@ export const useAppStore = create<AppState>()(
         tutorPending: false,
         tutorFailedText: null,
 
-        completeOnboarding: (catalogIds) => {
+        completeOnboarding: (catalogIds, semesterByCode) => {
           set({ profile: { ...DEFAULT_PROFILE, createdAt: new Date().toISOString() } });
-          get().addCatalogCourses(catalogIds);
+          get().addCatalogCourses(catalogIds, semesterByCode);
         },
-        addCatalogCourses: (catalogIds) => {
+        addCatalogCourses: (catalogIds, semesterByCode) => {
           const s = get();
-          const have = new Set(s.courses.map((c) => c.id));
-          const ids = new Set(catalogIds.filter((id) => !have.has(id)));
-          if (!ids.size) return;
+          const haveIds = new Set(s.courses.map((c) => c.id));
+          const haveCodes = new Set(s.courses.map((c) => c.catalogCode).filter(Boolean));
+          const keys = [...new Set(catalogIds)].filter((k) => !haveIds.has(k) && !haveCodes.has(k));
+          if (!keys.length) return;
           const now = new Date().toISOString();
+          const keySet = new Set(keys);
+          const demoCourses = buildDemoCourses().filter((c) => keySet.has(c.id));
+          const demoIds = new Set(demoCourses.map((c) => c.id));
+          const realCourses = keys
+            .filter((k) => !demoIds.has(k))
+            .map((code) => buildCourseFromCatalog(code, semesterByCode?.[code] ?? null))
+            .filter((c): c is Course => c !== null && !haveIds.has(c.id));
           set({
-            courses: [...s.courses, ...buildDemoCourses().filter((c) => ids.has(c.id))],
-            materials: [...s.materials, ...buildDemoMaterials().filter((m) => ids.has(m.courseId))],
-            flashcards: [...s.flashcards, ...buildDemoFlashcards(now).filter((f) => ids.has(f.courseId))],
+            courses: [...s.courses, ...demoCourses, ...realCourses],
+            materials: [...s.materials, ...buildDemoMaterials().filter((m) => demoIds.has(m.courseId))],
+            flashcards: [...s.flashcards, ...buildDemoFlashcards(now).filter((f) => demoIds.has(f.courseId))],
           });
         },
         updateProfile: (patch) => {
@@ -201,7 +231,11 @@ export const useAppStore = create<AppState>()(
           if (profile) set({ profile: { ...profile, ...patch } });
         },
         setThemeMode: (themeMode) => set({ themeMode }),
-        resetAll: () => set({ ...initialData, themeMode: get().themeMode }),
+        setAdFree: (isAdFree) => set({ isAdFree }),
+        resetAll: () => {
+          void deleteRemoteIdentity();
+          set({ ...initialData, themeMode: get().themeMode });
+        },
 
         addCourse: ({ name, code, accent, unitTitles }) => {
           const id = uid('c_');
@@ -253,6 +287,14 @@ export const useAppStore = create<AppState>()(
           else delete next[unitId];
           set({ completedUnits: next });
         },
+        setUnitContent: (unitId, summary, keyPoints) => {
+          set({
+            courses: get().courses.map((c) => ({
+              ...c,
+              units: c.units.map((u) => (u.id === unitId ? { ...u, summary, keyPoints, aiContent: true } : u)),
+            })),
+          });
+        },
 
         addNote: ({ courseId, unitId, title, body }) => {
           const now = new Date().toISOString();
@@ -280,7 +322,7 @@ export const useAppStore = create<AppState>()(
           }),
         deleteMaterial: (id) => set({ materials: get().materials.filter((m) => m.id !== id) }),
 
-        addFlashcard: ({ courseId, unitId, front, back }) => {
+        addFlashcard: ({ courseId, unitId, front, back, isAi }) => {
           const now = new Date().toISOString();
           set({
             flashcards: [
@@ -295,15 +337,37 @@ export const useAppStore = create<AppState>()(
                 lastReviewedAt: null,
                 reviewCount: 0,
                 isDemo: false,
+                isAi,
                 createdAt: now,
               },
               ...get().flashcards,
             ],
           });
         },
+        addFlashcards: (items) => {
+          const now = new Date().toISOString();
+          const created = items
+            .filter((item) => item.front.trim() && item.back.trim())
+            .map((item) => ({
+              id: uid('f_'),
+              courseId: item.courseId,
+              unitId: item.unitId,
+              front: item.front.trim(),
+              back: item.back.trim(),
+              box: 1 as const,
+              nextReviewAt: now,
+              lastReviewedAt: null,
+              reviewCount: 0,
+              isDemo: false,
+              isAi: item.isAi,
+              createdAt: now,
+            }));
+          if (!created.length) return;
+          set({ flashcards: [...created, ...get().flashcards] });
+        },
         deleteFlashcard: (id) => set({ flashcards: get().flashcards.filter((f) => f.id !== id) }),
-        reviewFlashcard: (id, knew) =>
-          set({ flashcards: get().flashcards.map((f) => (f.id === id ? reviewCard(f, knew) : f)) }),
+        reviewFlashcard: (id, outcome) =>
+          set({ flashcards: get().flashcards.map((f) => (f.id === id ? reviewCard(f, outcome) : f)) }),
         finishFlashcardSession: ({ courseId, reviewed, seconds }) => {
           if (reviewed <= 0) return;
           const minutes = Math.max(1, Math.round(seconds / 60));
@@ -311,6 +375,29 @@ export const useAppStore = create<AppState>()(
             sessions: logSession(minutes, 'flashcards', courseId),
             tasks: completeMatchingTask((t) => t.type === 'flashcards' && (!courseId || t.courseId === courseId)),
           });
+        },
+
+        saveAiQuestions: (questions) => {
+          if (!questions.length) return;
+          const existing = new Set(get().aiQuestions.map((q) => q.id));
+          const fresh = questions.filter((q) => !existing.has(q.id));
+          if (!fresh.length) return;
+          set({ aiQuestions: [...fresh, ...get().aiQuestions].slice(0, 500) });
+        },
+        toggleSavedQuestion: (question) => {
+          const next = { ...get().savedQuestions };
+          if (next[question.id]) delete next[question.id];
+          else next[question.id] = question;
+          set({ savedQuestions: next });
+        },
+        removeWrongQuestion: (questionId) => {
+          const next = { ...get().wrongQuestions };
+          delete next[questionId];
+          set({ wrongQuestions: next });
+        },
+        logFocusSession: ({ courseId, minutes }) => {
+          if (minutes <= 0) return;
+          set({ sessions: logSession(minutes, 'focus', courseId) });
         },
 
         startExam: (input) =>
@@ -341,7 +428,31 @@ export const useAppStore = create<AppState>()(
           if (!exam) return null;
           const finishedAt = new Date();
           const elapsed = Math.round((finishedAt.getTime() - new Date(exam.startedAt).getTime()) / 1000);
-          const durationSec = Math.min(elapsed, exam.timeLimitSec);
+          const durationSec = exam.timeLimitSec > 0 ? Math.min(elapsed, exam.timeLimitSec) : elapsed;
+          const scored = scoreExam(exam.questions, exam.answers);
+          const applyPenalty = exam.applyPenalty ?? get().profile?.useNetScoring ?? true;
+          const { netScore, netPct } = computeAofNet(
+            scored.correct,
+            scored.wrong,
+            exam.questions.length,
+            applyPenalty,
+          );
+          const nextWrong = { ...get().wrongQuestions };
+          const nowIso = finishedAt.toISOString();
+          exam.questions.forEach((q, i) => {
+            const ans = exam.answers[i];
+            if (ans === null || ans === undefined) return;
+            if (ans === q.correctAnswer) {
+              if (exam.mode === 'mistakes') delete nextWrong[q.id];
+            } else {
+              const prev = nextWrong[q.id];
+              nextWrong[q.id] = {
+                question: q,
+                wrongCount: (prev?.wrongCount ?? 0) + 1,
+                lastWrongAt: nowIso,
+              };
+            }
+          });
           const attempt: ExamAttempt = {
             id: exam.id,
             title: exam.title,
@@ -350,16 +461,20 @@ export const useAppStore = create<AppState>()(
             unitId: exam.unitId,
             questions: exam.questions,
             answers: exam.answers,
-            ...scoreExam(exam.questions, exam.answers),
+            ...scored,
+            netScore,
+            applyPenalty,
+            scorePct: applyPenalty ? netPct : scored.scorePct,
             durationSec,
             timeLimitSec: exam.timeLimitSec,
             timedOut,
             startedAt: exam.startedAt,
-            finishedAt: finishedAt.toISOString(),
+            finishedAt: nowIso,
           };
           const taskTypes: TaskType[] = exam.mode === 'unit' ? ['unitTest'] : ['mockExam', 'review'];
           set({
             activeExam: null,
+            wrongQuestions: nextWrong,
             attempts: [attempt, ...get().attempts],
             sessions: logSession(Math.max(1, Math.round(durationSec / 60)), 'exam', exam.courseId),
             tasks: completeMatchingTask(
@@ -436,13 +551,25 @@ export const useAppStore = create<AppState>()(
     },
     {
       name: 'aof-rota-store',
-      version: 2,
-      // v1 stored a name and a program; v2 keeps no personal data, so those fields are dropped.
+      version: 3,
+      // v1 stored a name and a program; v2 drops personal data; v3 adds AI/wrong/saved question pools.
       migrate: (persisted, version) => {
         const state = persisted as Partial<AppData> & { profile?: (Profile & { name?: string; program?: string }) | null };
         if (version < 2 && state.profile) {
           const { examLabel, examDate, dailyGoalMinutes, createdAt } = state.profile;
           state.profile = { examLabel, examDate, dailyGoalMinutes, createdAt };
+        }
+        if (version < 3) {
+          state.aiQuestions = state.aiQuestions ?? [];
+          state.wrongQuestions = state.wrongQuestions ?? {};
+          state.savedQuestions = state.savedQuestions ?? {};
+          if (state.profile) {
+            state.profile = {
+              ...state.profile,
+              dailyQuestionGoal: state.profile.dailyQuestionGoal ?? 20,
+              useNetScoring: state.profile.useNetScoring ?? true,
+            };
+          }
         }
         return state as AppData;
       },
@@ -450,11 +577,15 @@ export const useAppStore = create<AppState>()(
       partialize: (s): AppData => ({
         profile: s.profile,
         themeMode: s.themeMode,
+        isAdFree: s.isAdFree,
         courses: s.courses,
         completedUnits: s.completedUnits,
         notes: s.notes,
         materials: s.materials,
         flashcards: s.flashcards,
+        aiQuestions: s.aiQuestions,
+        wrongQuestions: s.wrongQuestions,
+        savedQuestions: s.savedQuestions,
         activeExam: s.activeExam,
         attempts: s.attempts,
         plan: s.plan,

@@ -1,13 +1,18 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { CalendarDays, Cloud, CloudOff, Globe, Info, LogOut, Pencil, Target, Trash2 } from 'lucide-react-native';
+import { CalendarDays, Crown, Globe, Info, Pencil, RotateCcw, ShieldCheck, Sparkles, Target, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import { Button, Card, ConfirmDialog, PageTitle, Screen, SegmentedControl, Text } from '@/components/ui';
 import { formatDateLong } from '@/lib/date';
-import { signOut, useAuthSession } from '@/services/supabase/auth';
+import { isRealAiEnabled } from '@/services/ai/client';
+import {
+  AD_FREE_PRICE_LABEL,
+  purchaseAdFreeMonthly,
+  restoreAdFreePurchases,
+} from '@/services/monetization/subscription';
 import { useAppStore } from '@/store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
@@ -19,12 +24,45 @@ export default function ProfileScreen() {
   const profile = useAppStore((s) => s.profile);
   const themeMode = useAppStore((s) => s.themeMode);
   const setThemeMode = useAppStore((s) => s.setThemeMode);
+  const isAdFree = useAppStore((s) => s.isAdFree);
+  const setAdFree = useAppStore((s) => s.setAdFree);
   const resetAll = useAppStore((s) => s.resetAll);
   const courses = useAppStore((s) => s.courses.length);
   const cards = useAppStore((s) => s.flashcards.length);
   const attempts = useAppStore((s) => s.attempts.length);
-  const auth = useAuthSession();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [billingMsg, setBillingMsg] = useState<string | null>(null);
+  const [billingBusy, setBillingBusy] = useState(false);
+
+  const handleSubscribe = async () => {
+    setBillingBusy(true);
+    setBillingMsg(null);
+    const res = await purchaseAdFreeMonthly();
+    setBillingBusy(false);
+    if (res.ok) {
+      setAdFree(true);
+      setBillingMsg(t('profile.purchaseSuccess'));
+    } else if (res.error === 'billing_not_configured') {
+      setBillingMsg(t('profile.billingPending'));
+    } else if (res.error !== 'cancelled') {
+      setBillingMsg(res.error ?? t('profile.billingPending'));
+    }
+  };
+
+  const handleRestore = async () => {
+    setBillingBusy(true);
+    setBillingMsg(null);
+    const res = await restoreAdFreePurchases();
+    setBillingBusy(false);
+    if (res.restored) {
+      setAdFree(true);
+      setBillingMsg(t('profile.restoreSuccess'));
+    } else if (res.error === 'billing_not_configured') {
+      setBillingMsg(t('profile.billingPending'));
+    } else {
+      setBillingMsg(t('profile.restoreNone'));
+    }
+  };
 
   if (!profile) return null;
 
@@ -68,23 +106,53 @@ export default function ProfileScreen() {
         </Card>
       </Section>
 
-      <Section title={t('profile.account')}>
+      <Section title={t('profile.subscriptionTitle')}>
         <Card style={styles.accountCard}>
           <View style={styles.row}>
-            {auth.status === 'signedIn' ? <Cloud size={18} color={colors.secondary} /> : <CloudOff size={18} color={colors.textSecondary} />}
+            <Crown size={18} color={isAdFree ? colors.secondary : colors.primary} />
             <Text variant="caption" color="textSecondary" style={styles.flex}>
-              {auth.status === 'signedIn'
-                ? t('profile.signedInAs', { email: auth.session?.user.email ?? '' })
-                : auth.status === 'disabled'
-                  ? `${t('profile.accountLocal')} ${t('profile.accountCloudOff')}`
-                  : t('profile.accountLocal')}
+              {isAdFree ? t('profile.adFreeActive') : t('profile.adFreePromo', { price: AD_FREE_PRICE_LABEL })}
             </Text>
           </View>
-          {auth.status === 'signedIn' ? (
-            <Button label={t('profile.signOut')} icon={LogOut} variant="secondary" size="sm" onPress={() => void signOut()} />
-          ) : auth.status === 'signedOut' ? (
-            <Button label={t('profile.signIn')} size="sm" onPress={() => router.push('/account')} />
+          {!isAdFree ? (
+            <Button
+              label={t('profile.subscribeButton', { price: AD_FREE_PRICE_LABEL })}
+              icon={Crown}
+              loading={billingBusy}
+              onPress={handleSubscribe}
+              fullWidth
+            />
           ) : null}
+          <Button
+            label={t('profile.restoreButton')}
+            icon={RotateCcw}
+            variant="secondary"
+            size="sm"
+            disabled={billingBusy}
+            onPress={handleRestore}
+          />
+          {billingMsg ? (
+            <Text variant="micro" color="textTertiary">
+              {billingMsg}
+            </Text>
+          ) : null}
+        </Card>
+      </Section>
+
+      <Section title={t('profile.privacyTitle')}>
+        <Card style={styles.accountCard}>
+          <View style={styles.row}>
+            <ShieldCheck size={18} color={colors.secondary} />
+            <Text variant="caption" color="textSecondary" style={styles.flex}>
+              {t('profile.privacyLocal')}
+            </Text>
+          </View>
+          <View style={styles.row}>
+            <Sparkles size={18} color={isRealAiEnabled ? colors.primary : colors.textSecondary} />
+            <Text variant="caption" color="textSecondary" style={styles.flex}>
+              {isRealAiEnabled ? t('profile.aiReady') : t('profile.aiDemo')}
+            </Text>
+          </View>
         </Card>
       </Section>
 

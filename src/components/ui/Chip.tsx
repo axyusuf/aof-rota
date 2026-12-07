@@ -1,5 +1,4 @@
 import type { LucideIcon } from 'lucide-react-native';
-import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -65,10 +64,9 @@ export function Badge({ label, tone = 'primary' }: { label: string; tone?: 'prim
   );
 }
 
-/** Marks sample content; required by the brief so demo data is never mistaken for official material. */
-export function DemoBadge({ long }: { long?: boolean }) {
-  const { t } = useTranslation();
-  return <Badge label={long ? t('common.demoContent') : t('common.demo')} tone="warning" />;
+/** Hidden in production UI so sample/starter items appear cleanly without DEMO tags. */
+export function DemoBadge({ long: _long }: { long?: boolean }) {
+  return null;
 }
 
 const styles = StyleSheet.create({

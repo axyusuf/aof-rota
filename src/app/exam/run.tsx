@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { ChevronLeft, ChevronRight, ClipboardCheck, Clock, Flag, X } from 'lucide-react-native';
+import { Bookmark, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Flag, Layers, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
@@ -9,6 +9,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import {
   Badge,
   Button,
+  Card,
   ConfirmDialog,
   DemoBadge,
   EmptyState,
@@ -19,7 +20,9 @@ import {
   Text,
 } from '@/components/ui';
 import { formatClock } from '@/lib/date';
+import { askTutor } from '@/services/ai/tutorSession';
 import { useAppStore } from '@/store';
+import { maybeShowInterstitial } from '@/services/monetization/ads';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 
@@ -29,35 +32,44 @@ export default function ExamRunScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const exam = useAppStore((s) => s.activeExam);
+  const savedQuestions = useAppStore((s) => s.savedQuestions);
   const answerQuestion = useAppStore((s) => s.answerQuestion);
   const goToQuestion = useAppStore((s) => s.goToQuestion);
   const finishExam = useAppStore((s) => s.finishExam);
   const discardExam = useAppStore((s) => s.discardExam);
+  const toggleSavedQuestion = useAppStore((s) => s.toggleSavedQuestion);
+  const addFlashcard = useAppStore((s) => s.addFlashcard);
+  const setTutorContext = useAppStore((s) => s.setTutorContext);
   const [now, setNow] = useState(() => Date.now());
   const [dialog, setDialog] = useState<'finish' | 'quit' | null>(null);
+  const [cardSavedId, setCardSavedId] = useState<string | null>(null);
   const finishing = useRef(false);
 
-  const deadline = exam ? new Date(exam.startedAt).getTime() + exam.timeLimitSec * 1000 : 0;
-  const remaining = Math.max(0, Math.round((deadline - now) / 1000));
+  const isPractice = Boolean(exam && (exam.mode === 'practice' || exam.timeLimitSec === 0));
+  const deadline = exam && !isPractice ? new Date(exam.startedAt).getTime() + exam.timeLimitSec * 1000 : 0;
+  const remaining = isPractice ? 0 : Math.max(0, Math.round((deadline - now) / 1000));
 
   const finish = (timedOut: boolean) => {
     if (finishing.current) return;
     finishing.current = true;
     const id = finishExam(timedOut);
-    if (id) router.replace(`/exam/result/${id}`);
+    if (id) {
+      void maybeShowInterstitial(useAppStore.getState().isAdFree);
+      router.replace(`/exam/result/${id}`);
+    }
   };
 
   const onTick = useEffectEvent((current: number) => {
     setNow(current);
-    if (current >= deadline) finish(true);
+    if (!isPractice && deadline > 0 && current >= deadline) finish(true);
   });
 
   const examId = exam?.id;
   useEffect(() => {
-    if (!examId) return;
+    if (!examId || isPractice) return;
     const timer = setInterval(() => onTick(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [examId]);
+  }, [examId, isPractice]);
 
   if (!exam) {
     return (
@@ -69,10 +81,32 @@ export default function ExamRunScreen() {
 
   const q = exam.questions[exam.current];
   const selected = exam.answers[exam.current];
+  const isSaved = Boolean(savedQuestions[q.id]);
   const answered = exam.answers.filter((a) => a !== null).length;
   const empty = exam.questions.length - answered;
   const isLast = exam.current === exam.questions.length - 1;
-  const lowTime = remaining <= 60;
+  const lowTime = !isPractice && remaining <= 60;
+
+  const makeCardFromQuestion = () => {
+    addFlashcard({
+      courseId: q.courseId,
+      unitId: q.unitId,
+      front: q.question,
+      back: `${LETTERS[q.correctAnswer]}) ${q.options[q.correctAnswer]}\n\n${q.explanation}`,
+    });
+    setCardSavedId(q.id);
+  };
+
+  const askAiAboutQuestion = () => {
+    setTutorContext({ courseId: q.courseId, unitId: q.unitId });
+    const prompt = t('tutor.explainWrongPrompt', {
+      question: q.question,
+      mine: selected === null ? t('exam.noAnswer') : q.options[selected],
+      correct: q.options[q.correctAnswer],
+    });
+    void askTutor(prompt);
+    router.navigate('/tutor');
+  };
 
   return (
     <Screen
@@ -87,16 +121,26 @@ export default function ExamRunScreen() {
               {t('exam.question', { current: exam.current + 1, total: exam.questions.length })}
             </Text>
           </View>
-          <View
-            style={[styles.timer, { backgroundColor: lowTime ? colors.dangerMuted : colors.card, borderColor: lowTime ? colors.danger : colors.border }]}
-            accessibilityLabel={`${t('exam.timeLimit')}: ${formatClock(remaining)}`}
-            accessibilityRole="timer"
-          >
-            <Clock size={14} color={lowTime ? colors.danger : colors.textSecondary} />
-            <Text variant="mono" color={lowTime ? 'danger' : 'text'} tabular>
-              {formatClock(remaining)}
-            </Text>
-          </View>
+          <IconButton
+            icon={Bookmark}
+            label={isSaved ? t('exam.savedQuestion') : t('exam.saveQuestion')}
+            variant={isSaved ? 'tinted' : 'plain'}
+            onPress={() => toggleSavedQuestion(q)}
+          />
+          {isPractice ? (
+            <Badge label={t('exam.practiceBadge')} tone="secondary" />
+          ) : (
+            <View
+              style={[styles.timer, { backgroundColor: lowTime ? colors.dangerMuted : colors.card, borderColor: lowTime ? colors.danger : colors.border }]}
+              accessibilityLabel={`${t('exam.timeLimit')}: ${formatClock(remaining)}`}
+              accessibilityRole="timer"
+            >
+              <Clock size={14} color={lowTime ? colors.danger : colors.textSecondary} />
+              <Text variant="mono" color={lowTime ? 'danger' : 'text'} tabular>
+                {formatClock(remaining)}
+              </Text>
+            </View>
+          )}
         </View>
       }
       footer={
@@ -157,6 +201,7 @@ export default function ExamRunScreen() {
       <Animated.View key={q.id} entering={FadeIn.duration(220)} style={styles.questionWrap}>
         <View style={styles.badges}>
           <Badge label={t(`exam.difficulty.${q.difficulty}`)} tone={q.difficulty === 'hard' ? 'danger' : q.difficulty === 'medium' ? 'warning' : 'success'} />
+          {q.isAi ? <Badge label={t('exam.originalBadge')} tone="primary" /> : null}
           {q.isDemo ? <DemoBadge /> : null}
         </View>
         <Text variant="heading" style={styles.question} accessibilityRole="header">
@@ -166,6 +211,30 @@ export default function ExamRunScreen() {
         <View style={styles.options} accessibilityRole="radiogroup">
           {q.options.map((opt, i) => {
             const isSelected = selected === i;
+            const showFeedback = isPractice && selected !== null;
+            const isRight = showFeedback && i === q.correctAnswer;
+            const isWrongChoice = showFeedback && isSelected && i !== q.correctAnswer;
+            const bg = isRight
+              ? colors.successMuted
+              : isWrongChoice
+                ? colors.dangerMuted
+                : isSelected
+                  ? colors.primaryMuted
+                  : colors.card;
+            const border = isRight
+              ? colors.success
+              : isWrongChoice
+                ? colors.danger
+                : isSelected
+                  ? colors.primary
+                  : colors.border;
+            const letterBg = isRight
+              ? colors.success
+              : isWrongChoice
+                ? colors.danger
+                : isSelected
+                  ? colors.primary
+                  : colors.backgroundElevated;
             return (
               <PressableScale
                 key={i}
@@ -178,17 +247,11 @@ export default function ExamRunScreen() {
                   answerQuestion(exam.current, i);
                 }}
                 pressedScale={0.985}
-                style={[
-                  styles.option,
-                  {
-                    backgroundColor: isSelected ? colors.primaryMuted : colors.card,
-                    borderColor: isSelected ? colors.primary : colors.border,
-                  },
-                ]}
+                style={[styles.option, { backgroundColor: bg, borderColor: border }]}
                 testID={`option-${i}`}
               >
-                <View style={[styles.letter, { backgroundColor: isSelected ? colors.primary : colors.backgroundElevated, borderColor: isSelected ? colors.primary : colors.borderStrong }]}>
-                  <Text variant="caption" style={{ color: isSelected ? colors.onPrimary : colors.textSecondary }}>
+                <View style={[styles.letter, { backgroundColor: letterBg, borderColor: border }]}>
+                  <Text variant="caption" style={{ color: isSelected || isRight || isWrongChoice ? colors.onPrimary : colors.textSecondary }}>
                     {LETTERS[i]}
                   </Text>
                 </View>
@@ -199,7 +262,32 @@ export default function ExamRunScreen() {
             );
           })}
         </View>
-        {selected !== null ? (
+        {isPractice && selected !== null ? (
+          <Card style={styles.practiceBox}>
+            <Text variant="micro" color="textSecondary" upper>
+              {t('exam.explanation')}
+            </Text>
+            <Text variant="body">{q.explanation}</Text>
+            <View style={styles.practiceActions}>
+              <Button
+                label={cardSavedId === q.id ? t('exam.flashcardAdded') : t('exam.toFlashcard')}
+                icon={Layers}
+                size="sm"
+                variant="secondary"
+                disabled={cardSavedId === q.id}
+                onPress={makeCardFromQuestion}
+              />
+              <Button
+                label={t('exam.explainWithAi')}
+                icon={Sparkles}
+                size="sm"
+                variant="ghost"
+                onPress={askAiAboutQuestion}
+              />
+            </View>
+          </Card>
+        ) : null}
+        {selected !== null && !isPractice ? (
           <Button label={t('exam.clear')} variant="ghost" size="sm" onPress={() => answerQuestion(exam.current, null)} />
         ) : null}
       </Animated.View>
@@ -263,4 +351,6 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
   letter: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  practiceBox: { gap: space.sm },
+  practiceActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
 });

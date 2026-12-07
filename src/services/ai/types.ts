@@ -6,7 +6,7 @@ export interface TutorTurn {
 }
 
 export interface TutorRequestContext {
-  course: { id: string; name: string; code: string } | null;
+  course: { id: string; name: string; code: string; aim?: string } | null;
   unit: { id: string; title: string; summary: string; keyPoints: string[] } | null;
 }
 
